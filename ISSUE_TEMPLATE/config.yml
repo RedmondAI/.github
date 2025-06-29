@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📚 Documentation / Wiki
+    url: https://github.com/your-org/your-repo/wiki
+    about: Please check the docs first—your question might already be answered there.
+  - name: 💬 Discussions
+    url: https://github.com/your-org/your-repo/discussions
+    about: For questions or ideas not covered by the issue templates.

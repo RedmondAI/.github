@@ -1,0 +1,40 @@
+name: "🧹 Refactor / Maintenance Task"
+description: "Request a refactor, code cleanup, or maintenance task"
+labels: ["refactor", "maintenance", "needs-triage"]
+title: "[Cleanup]: <short title>"
+assignees: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Refactor / Maintenance Task
+        Provide details below so we can scope and schedule this work.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Current Context
+      description: Describe the current code or area that needs refactoring or maintenance.
+      placeholder: File(s), module(s), or component(s) involved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective / Desired Outcome
+      description: What do you hope to achieve with this refactor or maintenance?
+    validations:
+      required: true
+
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested Approach
+      description: If you have an idea how to tackle this, outline it here.
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional Context
+      description: Any other information.
