@@ -1,4 +1,4 @@
-name: "\ud83d\udc1b Bug Report"
+name: "🪲 Bug Report" 
 description: "Report a reproducible bug to help us improve"
 labels: ["bug", "needs-triage"]
 title: "[Bug]: <short title>"
