@@ -15,7 +15,7 @@ body:
     attributes:
       label: Problem Statement
       description: What problem will this feature solve?
-      placeholder: Describe the pain point or limitation.
+      placeholder: Describe the pain point or limitation from a user perspective.
     validations:
       required: true
 
@@ -33,6 +33,13 @@ body:
     attributes:
       label: Alternatives Considered
       description: List any alternative solutions or features you've considered.
+
+  - type: textarea
+    id: supported
+    attributes:
+      label: Alternatives Considered
+      description: List any alternative solutions or features you've considered.
+
 
   - type: textarea
     id: additional_context
