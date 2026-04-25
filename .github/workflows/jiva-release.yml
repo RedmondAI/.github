@@ -1,0 +1,176 @@
+name: Jiva Release
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: "GitHub Actions artifact name from upload-artifact"
+        required: true
+        type: string
+      artifact-filename:
+        description: "Filename of the tgz within the artifact (e.g., mypackage-v1.0.0.tgz)"
+        required: true
+        type: string
+      package-name:
+        description: "Jiva package name"
+        required: true
+        type: string
+      tag:
+        description: "Release tag (e.g., v1.0.0)"
+        required: true
+        type: string
+      package-yml-template:
+        description: "Multi-line YAML template with envsubst variables ($TAG, $VERSION, $ARTIFACT, $PACKAGE_NAME, $REPO_NAME)"
+        required: true
+        type: string
+      aws-region:
+        description: "AWS region for S3 upload"
+        required: false
+        type: string
+        default: "us-west-2"
+      s3-bucket:
+        description: "S3 bucket name"
+        required: false
+        type: string
+        default: "fngs-jiva"
+      jiva-config-repo:
+        description: "Owner/repo for jiva-config"
+        required: false
+        type: string
+        default: "RedmondAI/jiva-config"
+    secrets:
+      aws-role-arn:
+        description: "IAM role ARN for OIDC-based AWS authentication"
+        required: true
+      github-app-id:
+        description: "GitHub App ID for cross-repo PR creation"
+        required: true
+      github-app-private-key:
+        description: "GitHub App private key (PEM)"
+        required: true
+
+jobs:
+  upload:
+    name: Upload artifact to S3
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: artifact
+
+      - name: Verify artifact exists
+        run: |
+          FILE="artifact/${{ inputs.artifact-filename }}"
+          if [ ! -f "$FILE" ]; then
+            echo "::error::Artifact file not found: $FILE"
+            echo "Contents of artifact directory:"
+            ls -la artifact/
+            exit 1
+          fi
+          echo "Found artifact: $FILE ($(stat -c%s "$FILE") bytes)"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.aws-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+
+      - name: Upload to S3
+        run: |
+          REPO_NAME="${{ github.event.repository.name }}"
+          S3_PATH="s3://${{ inputs.s3-bucket }}/${REPO_NAME}/${{ inputs.artifact-filename }}"
+          echo "Uploading to ${S3_PATH}"
+          aws s3 cp "artifact/${{ inputs.artifact-filename }}" "${S3_PATH}"
+          echo "Upload complete."
+
+  update-jiva-config:
+    name: PR to jiva-config
+    needs: upload
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.github-app-id }}
+          private-key: ${{ secrets.github-app-private-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: jiva-config
+
+      - name: Clone jiva-config
+        run: |
+          git clone "https://x-access-token:${{ steps.app-token.outputs.token }}@github.com/${{ inputs.jiva-config-repo }}.git" jiva-config
+          cd jiva-config
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Create branch and render package.yml
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.tag }}
+          ARTIFACT: ${{ inputs.artifact-filename }}
+          PACKAGE_NAME: ${{ inputs.package-name }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          TEMPLATE: ${{ inputs.package-yml-template }}
+        run: |
+          # Strip leading 'v' from version if present
+          VERSION="${VERSION#v}"
+          export VERSION
+
+          BRANCH="package/${PACKAGE_NAME}/${TAG}"
+          PKG_DIR="packages/${PACKAGE_NAME}/${TAG}"
+
+          cd jiva-config
+          git checkout -b "${BRANCH}"
+
+          mkdir -p "${PKG_DIR}"
+          echo "${TEMPLATE}" | envsubst > "${PKG_DIR}/package.yml"
+
+          echo "--- Generated package.yml ---"
+          cat "${PKG_DIR}/package.yml"
+          echo "---"
+
+      - name: Commit and push
+        working-directory: jiva-config
+        run: |
+          BRANCH="package/${{ inputs.package-name }}/${{ inputs.tag }}"
+          PKG_DIR="packages/${{ inputs.package-name }}/${{ inputs.tag }}"
+
+          git add "${PKG_DIR}/package.yml"
+          git commit -m "feat(packages): add ${{ inputs.package-name }} ${{ inputs.tag }}"
+          git push origin "${BRANCH}"
+
+      - name: Create pull request
+        working-directory: jiva-config
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          BRANCH="package/${{ inputs.package-name }}/${{ inputs.tag }}"
+          REPO_NAME="${{ github.event.repository.name }}"
+          CALLER="${{ github.repository }}"
+          RUN_URL="${{ github.server_url }}/${CALLER}/actions/runs/${{ github.run_id }}"
+
+          gh pr create \
+            --repo "${{ inputs.jiva-config-repo }}" \
+            --head "${BRANCH}" \
+            --base main \
+            --title "feat(packages): add ${{ inputs.package-name }} ${{ inputs.tag }}" \
+            --body "$(cat <<EOF
+          ## Automated Jiva Package Release
+
+          | Field | Value |
+          |-------|-------|
+          | **Package** | \`${{ inputs.package-name }}\` |
+          | **Tag** | \`${{ inputs.tag }}\` |
+          | **Source repo** | \`${CALLER}\` |
+          | **S3 artifact** | \`s3://${{ inputs.s3-bucket }}/${REPO_NAME}/${{ inputs.artifact-filename }}\` |
+          | **Triggered by** | [Workflow run](${RUN_URL}) |
+
+          This PR was created automatically by the \`jiva-release\` reusable workflow.
+          EOF
+          )"
